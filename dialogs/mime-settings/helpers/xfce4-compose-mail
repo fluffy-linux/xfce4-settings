@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/sw/python/bin/python3
 #
 # xfce4-compose-mail - Python script to parse mailto:-URIs and invoke the
 #                      various included MailReaders with the appropriate
