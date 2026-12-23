@@ -430,7 +430,6 @@ mouse_settings_themes_populate_store (GtkBuilder *builder)
     const gchar *path;
     gchar **basedirs;
     gint i;
-    gchar *homedir;
     GDir *dir;
     const gchar *theme;
     gchar *filename;
@@ -451,14 +450,7 @@ mouse_settings_themes_populate_store (GtkBuilder *builder)
     gint scale_factor;
 
     /* get the cursor paths */
-#if XCURSOR_LIB_MAJOR == 1 && XCURSOR_LIB_MINOR < 1
-    path = "~/.icons:/usr/share/icons:/usr/share/pixmaps:/usr/X11R6/lib/X11/icons";
-#else
-    path = XcursorLibraryPath ();
-#endif
-
-    /* split the paths */
-    basedirs = g_strsplit (path, ":", -1);
+    basedirs = xfce_resource_dirs (XFCE_RESOURCE_ICONS);
 
     /* get the active theme */
     active_theme = xfconf_channel_get_string (xsettings_channel, "/Gtk/CursorThemeName", "default");
@@ -483,14 +475,7 @@ mouse_settings_themes_populate_store (GtkBuilder *builder)
         /* walk the base directories */
         for (i = 0; basedirs[i] != NULL; i++)
         {
-            /* init */
-            homedir = NULL;
-
-            /* parse the homedir if needed */
-            if (strstr (basedirs[i], "~/") != NULL)
-                path = homedir = g_strconcat (g_get_home_dir (), basedirs[i] + 1, NULL);
-            else
-                path = basedirs[i];
+            path = basedirs[i];
 
             /* open directory */
             dir = g_dir_open (path, 0, NULL);
@@ -576,9 +561,6 @@ mouse_settings_themes_populate_store (GtkBuilder *builder)
                 /* close directory */
                 g_dir_close (dir);
             }
-
-            /* cleanup */
-            g_free (homedir);
         }
 
         /* cleanup */
