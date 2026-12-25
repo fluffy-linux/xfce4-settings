@@ -88,6 +88,9 @@ struct _XfceAccessibilityHelper
     /* xfconf channel */
     XfconfChannel *channel;
 
+    /* the event type of the xkb extension */
+    gint xkb_event_type;
+
 #ifdef HAVE_LIBNOTIFY
     NotifyNotification *notification;
 #endif /* !HAVE_LIBNOTIFY */
@@ -120,7 +123,7 @@ xfce_accessibility_helper_init (XfceAccessibilityHelper *helper)
     helper->notification = NULL;
 #endif /* !HAVE_LIBNOTIFY */
 
-    if (XkbQueryExtension (GDK_DISPLAY_XDISPLAY (gdk_display_get_default ()), &dummy, &dummy, &dummy, &dummy, &dummy))
+    if (XkbQueryExtension (GDK_DISPLAY_XDISPLAY (gdk_display_get_default ()), &dummy, &helper->xkb_event_type, &dummy, &dummy, &dummy))
     {
         /* open the channel */
         helper->channel = xfconf_channel_get ("accessibility");
@@ -403,6 +406,10 @@ xfce_accessibility_helper_event_filter (GdkXEvent *xevent,
     XkbEvent *event = xevent;
     XfceAccessibilityHelper *helper = XFCE_ACCESSIBILITY_HELPER (user_data);
     const gchar *body;
+
+    /* the filter sees every event, and xkb_type is something else in the others */
+    if (event->type != helper->xkb_event_type)
+        return GDK_FILTER_CONTINUE;
 
     switch (event->any.xkb_type)
     {
