@@ -62,6 +62,9 @@ struct _XfceGtkSettingsHelper
     GHashTable *gsettings_objs;
     XfconfChannel *channel;
     GHashTable *gsettings_data, *xfconf_data;
+
+    /* values are set, but not yet written */
+    gboolean initializing;
 };
 
 typedef struct _GSettingsData
@@ -214,6 +217,7 @@ xfce_gtk_settings_helper_init (XfceGtkSettingsHelper *helper)
     GSettingsSchemaSource *source;
     GHashTableIter iter;
     XfconfData *data;
+    GSettings *gsettings_obj;
 
     /* synchronization via gtk-modules: requires GTK 3.24.38 to work properly (see MR !104) */
     if (WINDOWING_IS_WAYLAND ())
@@ -246,6 +250,8 @@ xfce_gtk_settings_helper_init (XfceGtkSettingsHelper *helper)
         if (!g_hash_table_contains (helper->gsettings_objs, translations[i].schema))
         {
             GSettings *gsettings = g_settings_new (translations[i].schema);
+            /* what is set is written by g_settings_apply(): several values at once */
+            g_settings_delay (gsettings);
             g_signal_connect (gsettings, "changed", G_CALLBACK (xfce_gtk_settings_helper_gsettings_changed), helper);
             g_hash_table_insert (helper->gsettings_objs, (gpointer) translations[i].schema, gsettings);
         }
@@ -321,7 +327,10 @@ xfce_gtk_settings_helper_init (XfceGtkSettingsHelper *helper)
      * Initialize GSettings with Xfconf. Since we have no natural way to decide who was
      * last modified, a choice must be made. We might as well choose to give precedence
      * to our settings manager, this allows for example a restoration of Xfce settings.
+     * All at once: without dconf GSettings writes its whole file each time, and waits
+     * until the disk has it.
      */
+    helper->initializing = TRUE;
     g_hash_table_iter_init (&iter, helper->xfconf_data);
     while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &data))
     {
@@ -330,6 +339,10 @@ xfce_gtk_settings_helper_init (XfceGtkSettingsHelper *helper)
         xfce_gtk_settings_helper_channel_property_changed (helper->channel, data->property, &value, helper);
         g_value_unset (&value);
     }
+    helper->initializing = FALSE;
+    g_hash_table_iter_init (&iter, helper->gsettings_objs);
+    while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &gsettings_obj))
+        g_settings_apply (gsettings_obj);
 
     g_hash_table_destroy (net_properties);
 }
@@ -442,7 +455,14 @@ xfce_gtk_settings_helper_channel_property_changed (XfconfChannel *channel,
     /* Xfconf property removed => GtkSettings property reset, but better not to use GtkSettings
      * default value, see https://gitlab.gnome.org/GNOME/gtk/-/issues/5700 */
     if (G_VALUE_TYPE (value) == G_TYPE_INVALID)
-        g_settings_reset (gsettings, data->key);
+    {
+        GVariant *user_value = g_settings_get_user_value (gsettings, data->key);
+        if (user_value != NULL)
+        {
+            g_settings_reset (gsettings, data->key);
+            g_variant_unref (user_value);
+        }
+    }
     else
     {
         GVariant *old_variant;
@@ -458,13 +478,16 @@ xfce_gtk_settings_helper_channel_property_changed (XfconfChannel *channel,
         new_variant = g_dbus_gvalue_to_gvariant (&new_value, g_variant_get_type (old_variant));
 
         /* we checked what we could but the value could be out of range for example */
-        if (!g_settings_set_value (gsettings, data->key, new_variant))
+        if (!g_variant_equal (new_variant, old_variant) && !g_settings_set_value (gsettings, data->key, new_variant))
             g_warning ("Failed to set GSettings id '%s.%s'", data->schema, data->key);
 
         g_variant_unref (new_variant);
         g_value_unset (&new_value);
         g_variant_unref (old_variant);
     }
+
+    if (!helper->initializing)
+        g_settings_apply (gsettings);
 
     g_signal_handlers_unblock_by_func (gsettings, xfce_gtk_settings_helper_gsettings_changed, helper);
 }
